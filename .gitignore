@@ -1,7 +1,14 @@
-pixelsound*
+# Build output
+dist/
+example/pixelsound.wasm
+example/wasm_exec.js
+example/VERSION
+
+# Local test media
 audio_outputs
 audio_inputs
 images
+
 vendor
 .DS_Store
 .vscode

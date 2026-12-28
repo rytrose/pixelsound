@@ -1,3 +1,4 @@
+// Package log writes to stderr, which is the browser console under WASM.
 package log
 
 import (
@@ -6,19 +7,9 @@ import (
 )
 
 func Println(v ...interface{}) {
-	println(fmt.Sprintln(v...))
+	fmt.Fprintln(os.Stderr, v...)
 }
 
 func Printf(format string, v ...interface{}) {
-	println(fmt.Sprintf(format, v...))
-}
-
-func Fatal(v ...interface{}) {
-	Println(v...)
-	os.Exit(1)
-}
-
-func Fatalf(format string, v ...interface{}) {
-	Printf(format, v...)
-	os.Exit(1)
+	fmt.Fprintf(os.Stderr, format+"\n", v...)
 }

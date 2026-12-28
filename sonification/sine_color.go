@@ -4,7 +4,7 @@ import (
 	"image/color"
 	"time"
 
-	"github.com/faiface/beep"
+	"github.com/gopxl/beep/v2"
 	"github.com/rytrose/pixelsound/api"
 	"github.com/rytrose/pixelsound/util"
 )

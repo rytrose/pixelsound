@@ -1,0 +1,96 @@
+<!doctype html>
+<!--
+  Minimal page for trying the WASM build by hand:
+    scripts/build.sh example && python3 -m http.server -d example
+  then open http://localhost:8000.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>pixelsound example</title>
+    <style>
+      body { font-family: system-ui, sans-serif; margin: 2rem; }
+      canvas { display: block; max-width: 100%; margin-top: 1rem; cursor: crosshair; background: #eee; }
+      #status { color: #555; }
+    </style>
+  </head>
+  <body>
+    <h1>pixelsound</h1>
+    <p id="status">Loading…</p>
+    <button id="start">Start audio</button>
+    <label>Image <input id="image" type="file" accept="image/*" disabled /></label>
+    <label>Audio <input id="audio" type="file" accept="audio/*" disabled /></label>
+    <button id="sine" disabled>Use sine</button>
+    <canvas id="canvas" width="600" height="400"></canvas>
+    <script src="wasm_exec.js"></script>
+    <script type="module">
+      const status = document.getElementById("status");
+      const canvas = document.getElementById("canvas");
+      const ctx = canvas.getContext("2d");
+      let bitmap = null;
+
+      const go = new Go();
+      const { instance } = await WebAssembly.instantiateStreaming(fetch("pixelsound.wasm"), go.importObject);
+      go.run(instance);
+      const ps = globalThis.pixelsound;
+      status.textContent = `Loaded pixelsound ${ps.version}. Click "Start audio".`;
+
+      document.getElementById("start").onclick = async () => {
+        await ps.init();
+        ps.useSineColor();
+        for (const id of ["image", "audio", "sine"]) document.getElementById(id).disabled = false;
+        status.textContent = "Audio ready. Choose an image.";
+      };
+
+      document.getElementById("image").onchange = async (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const { width, height } = await ps.setImage(new Uint8Array(await file.arrayBuffer()));
+        bitmap = await createImageBitmap(file);
+        canvas.width = width;
+        canvas.height = height;
+        status.textContent = `Image ${width}×${height}. Move the mouse over it.`;
+      };
+
+      document.getElementById("audio").onchange = async (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        try {
+          const info = await ps.setAudio(new Uint8Array(await file.arrayBuffer()));
+          status.textContent = `Audio ${info.duration.toFixed(1)}s at ${info.sampleRate} Hz.`;
+        } catch (err) {
+          status.textContent = err.message;
+        }
+      };
+
+      document.getElementById("sine").onclick = () => ps.useSineColor();
+
+      canvas.onmousemove = (e) => {
+        if (!bitmap) return;
+        const rect = canvas.getBoundingClientRect();
+        ps.playAt((e.clientX - rect.left) / rect.width, (e.clientY - rect.top) / rect.height);
+      };
+      canvas.onmouseleave = () => ps.stop();
+
+      (function frame() {
+        if (bitmap) {
+          ctx.drawImage(bitmap, 0, 0);
+          const { point, scrub } = ps.getState();
+          if (point) {
+            const s = Math.max(6, canvas.width / 50);
+            const x = point.fx * canvas.width, y = point.fy * canvas.height;
+            ctx.fillStyle = `rgb(${point.color.join(",")})`;
+            ctx.fillRect(x - s / 2, y - s / 2, s, s);
+            ctx.strokeStyle = "#000";
+            ctx.strokeRect(x - s / 2, y - s / 2, s, s);
+          }
+          if (scrub !== null) {
+            ctx.fillStyle = "#000";
+            ctx.fillRect(scrub * canvas.width, canvas.height - 6, 2, 6);
+          }
+        }
+        requestAnimationFrame(frame);
+      })();
+    </script>
+  </body>
+</html>

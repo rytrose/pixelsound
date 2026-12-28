@@ -4,7 +4,7 @@ import (
 	"image"
 	"image/color"
 
-	"github.com/faiface/beep"
+	"github.com/gopxl/beep/v2"
 )
 
 // TraverseFunc is a function that takes a 2D pixel location and 2D bounds and returns another 2D pixel location.
