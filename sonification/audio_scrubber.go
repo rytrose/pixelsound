@@ -79,7 +79,15 @@ func (a *AudioScrubber) SonifyFunc(onScrub func(position float64)) api.SonifyFun
 
 		// G - duration
 		const maxDurFraction = 0.1
-		durSamples := int(maxDurFraction * g * float64(bufferLen))
+		const maxLenSeconds = 1
+		maxSamples := maxLenSeconds * float64(sr)
+		var durSamples int
+		// If maxDurFraction of the audio is > maxLenSeconds, then set duration to the proportion of maxLenSeconds 
+		if ((maxDurFraction * float64(bufferLen)) > maxSamples) {
+			durSamples = int(g * maxSamples)
+		} else {
+			durSamples = int(maxDurFraction * g * float64(bufferLen))
+		}
 
 		// R - location
 		startSample := int(r * float64(bufferLen-durSamples))
