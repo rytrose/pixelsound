@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"image"
 	"sync"
+	"time"
 
 	"github.com/gopxl/beep/v2"
 	"github.com/gopxl/beep/v2/effects"
@@ -12,10 +13,22 @@ import (
 	"github.com/rytrose/pixelsound/api"
 )
 
+// fadeDuration is how long a sound fades out, while the next fades in, when
+// playback is cut short (hover mode does this on every move). Long enough to
+// avoid clicks, short enough to still sound immediate.
+const fadeDuration = 8 * time.Millisecond
+
+// rampDuration is how long each pixel's sound ramps up from silence at its
+// start and down to silence at its end, so sounds that start or stop on
+// their own (not cut short) don't click either. Short, because in the
+// traversal modes sounds play back to back and each ramp is a brief dip.
+const rampDuration = 3 * time.Millisecond
+
 // Player controls audio playback of a PixelSound.
 //
-// The queue, control and volume streamers are read by the speaker's audio
-// goroutine, so every mutation of them happens under speaker.Lock.
+// The queue, crossfade, control and volume streamers are read by the
+// speaker's audio goroutine, so every mutation of them happens under
+// speaker.Lock.
 type Player struct {
 	sr    beep.SampleRate // Sample rate of playback
 	i     image.Image     // Image being played
@@ -23,6 +36,7 @@ type Player struct {
 	loc   image.Point     // Pixel location
 	state interface{}     // Previous state from sonification
 	q     *Queue          // Streamer to queue up playback
+	x     *crossfader     // Streamer to crossfade when the queue is cut
 	c     *beep.Ctrl      // Streamer to play/pause
 	v     *effects.Volume // Streamer to control volume
 
@@ -38,13 +52,14 @@ func NewPlayer(sampleRate beep.SampleRate, bufferSize int) (*Player, error) {
 	}
 
 	q := &Queue{}
-	c := &beep.Ctrl{Streamer: q}
+	x := newCrossfader(q, sampleRate.N(fadeDuration))
+	c := &beep.Ctrl{Streamer: x}
 	v := &effects.Volume{Streamer: c, Base: 2}
 
 	// Start playing (plays silence until something is queued)
 	speaker.Play(v)
 
-	return &Player{sr: sampleRate, q: q, c: c, v: v}, nil
+	return &Player{sr: sampleRate, q: q, x: x, c: c, v: v}, nil
 }
 
 // SampleRate returns the playback sample rate.
@@ -54,7 +69,7 @@ func (p *Player) SampleRate() beep.SampleRate { return p.sr }
 func (p *Player) SetImage(im image.Image) {
 	speaker.Lock()
 	defer speaker.Unlock()
-	p.q.Clear()
+	p.x.cut()
 	p.i = im
 }
 
@@ -62,7 +77,7 @@ func (p *Player) SetImage(im image.Image) {
 func (p *Player) SetPixelSound(ps api.PixelSound) {
 	speaker.Lock()
 	defer speaker.Unlock()
-	p.q.Clear()
+	p.x.cut()
 	p.ps = ps
 	p.state = nil
 }
@@ -82,7 +97,7 @@ func (p *Player) Play(start image.Point) {
 	if p.i == nil || p.ps == nil {
 		return
 	}
-	p.q.Clear()
+	p.x.cut()
 	p.loc = start
 	p.setLatestPoint(p.loc)
 	p.q.Add(beep.Seq(p.sonify(), beep.Callback(p.next)))
@@ -113,9 +128,9 @@ func (p *Player) PlayPixel(point image.Point, queue bool) {
 		return
 	}
 	if !queue {
-		// Clear before sonifying: sonifying may seek a source that the
+		// Cut before sonifying: sonifying may seek a source that the
 		// previous streamer is still reading from.
-		p.q.Clear()
+		p.x.cut()
 	}
 	p.loc = point
 	p.setLatestPoint(p.loc)
@@ -126,7 +141,7 @@ func (p *Player) PlayPixel(point image.Point, queue bool) {
 func (p *Player) sonify() beep.Streamer {
 	s, state := p.ps.Sonify(p.i.At(p.loc.X, p.loc.Y), p.sr, p.state)
 	p.state = state
-	return s
+	return newSmoothEdges(s, p.sr.N(rampDuration))
 }
 
 func (p *Player) setLatestPoint(pt image.Point) {
@@ -148,7 +163,7 @@ func (p *Player) LatestPoint() (image.Point, bool) {
 // Stop clears the queue to stop playback.
 func (p *Player) Stop() {
 	speaker.Lock()
-	p.q.Clear()
+	p.x.cut()
 	speaker.Unlock()
 }
 
