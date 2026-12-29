@@ -187,15 +187,16 @@ func (a *app) useSineColor(args []js.Value) (any, error) {
 	return nil, nil
 }
 
-// playAt(x, y) plays the single pixel at fractional coordinates (0-1) of the
-// image, stopping anything playing. Returns whether a pixel was played.
+// playAt(x, y, retrigger = false) plays the single pixel at fractional
+// coordinates (0-1) of the image, stopping anything playing. Moving within
+// the pixel already playing doesn't restart it, unless retrigger is true.
+// Returns whether a pixel was played.
 func (a *app) playAt(args []js.Value) (any, error) {
 	p, pt, ok, err := a.pointArg(args)
 	if err != nil || !ok {
 		return false, err
 	}
-	p.PlayPixel(pt, false)
-	return true, nil
+	return p.Hover(pt, boolArg(args, 2)), nil
 }
 
 // traverseFrom(x, y, traversal = "random") plays continuously from fractional

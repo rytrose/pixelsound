@@ -30,15 +30,16 @@ const rampDuration = 3 * time.Millisecond
 // speaker's audio goroutine, so every mutation of them happens under
 // speaker.Lock.
 type Player struct {
-	sr    beep.SampleRate // Sample rate of playback
-	i     image.Image     // Image being played
-	ps    api.PixelSound  // Algorithms for traversal and sonification
-	loc   image.Point     // Pixel location
-	state interface{}     // Previous state from sonification
-	q     *Queue          // Streamer to queue up playback
-	x     *crossfader     // Streamer to crossfade when the queue is cut
-	c     *beep.Ctrl      // Streamer to play/pause
-	v     *effects.Volume // Streamer to control volume
+	sr      beep.SampleRate // Sample rate of playback
+	i       image.Image     // Image being played
+	ps      api.PixelSound  // Algorithms for traversal and sonification
+	loc     image.Point     // Pixel location
+	state   interface{}     // Previous state from sonification
+	hovered *image.Point    // Pixel last started by Hover, until playback changes
+	q       *Queue          // Streamer to queue up playback
+	x       *crossfader     // Streamer to crossfade when the queue is cut
+	c       *beep.Ctrl      // Streamer to play/pause
+	v       *effects.Volume // Streamer to control volume
 
 	pointMu     sync.Mutex
 	latestPoint *image.Point // The latest played point
@@ -69,7 +70,7 @@ func (p *Player) SampleRate() beep.SampleRate { return p.sr }
 func (p *Player) SetImage(im image.Image) {
 	speaker.Lock()
 	defer speaker.Unlock()
-	p.x.cut()
+	p.cut()
 	p.i = im
 }
 
@@ -77,7 +78,7 @@ func (p *Player) SetImage(im image.Image) {
 func (p *Player) SetPixelSound(ps api.PixelSound) {
 	speaker.Lock()
 	defer speaker.Unlock()
-	p.x.cut()
+	p.cut()
 	p.ps = ps
 	p.state = nil
 }
@@ -97,7 +98,7 @@ func (p *Player) Play(start image.Point) {
 	if p.i == nil || p.ps == nil {
 		return
 	}
-	p.x.cut()
+	p.cut()
 	p.loc = start
 	p.setLatestPoint(p.loc)
 	p.q.Add(beep.Seq(p.sonify(), beep.Callback(p.next)))
@@ -119,6 +120,37 @@ func (p *Player) next() {
 	}
 }
 
+// cut fades out whatever is playing (see crossfader.cut), and forgets the
+// hovered pixel, so hovering it again plays it again. Call with
+// speaker.Lock held.
+func (p *Player) cut() {
+	p.hovered = nil
+	p.x.cut()
+}
+
+// Hover plays the pixel at point, as pointer movement does: moving within the
+// pixel already being hovered doesn't restart its sound, unless retrigger is
+// set (e.g. for a click). Anything else that changes playback (Stop, Play,
+// PlayPixel, or a new image or PixelSound) clears the hovered pixel, so
+// hovering it again plays it. Reports whether the pixel was played.
+func (p *Player) Hover(point image.Point, retrigger bool) bool {
+	speaker.Lock()
+	defer speaker.Unlock()
+	if p.i == nil || p.ps == nil || !point.In(p.i.Bounds()) {
+		return false
+	}
+	if !retrigger && p.hovered != nil && *p.hovered == point {
+		return false
+	}
+	// Not p.cut: that would forget the pixel being set below.
+	p.x.cut()
+	p.loc = point
+	p.hovered = &point
+	p.setLatestPoint(p.loc)
+	p.q.Add(p.sonify())
+	return true
+}
+
 // PlayPixel plays the pixel at the provided point. If queue is false,
 // anything currently playing is stopped first.
 func (p *Player) PlayPixel(point image.Point, queue bool) {
@@ -130,7 +162,7 @@ func (p *Player) PlayPixel(point image.Point, queue bool) {
 	if !queue {
 		// Cut before sonifying: sonifying may seek a source that the
 		// previous streamer is still reading from.
-		p.x.cut()
+		p.cut()
 	}
 	p.loc = point
 	p.setLatestPoint(p.loc)
@@ -163,7 +195,7 @@ func (p *Player) LatestPoint() (image.Point, bool) {
 // Stop clears the queue to stop playback.
 func (p *Player) Stop() {
 	speaker.Lock()
-	p.x.cut()
+	p.cut()
 	speaker.Unlock()
 }
 

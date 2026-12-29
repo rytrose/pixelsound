@@ -65,7 +65,7 @@ restarted, so load it at most once per page and reuse it.
 | `setImage(bytes: Uint8Array): Promise<{width, height}>` | Decodes a PNG, JPEG, GIF or WebP image to play. |
 | `setAudio(bytes: Uint8Array): Promise<{samples, sampleRate, duration}>` | Decodes an MP3, WAV, Ogg Vorbis or FLAC file and switches to audio scrubbing: red picks the position in the file, green the length of the slice, blue the playback speed. |
 | `useSineColor()` | Switches to a sine wave: red picks the pitch, green the duration. Needs no audio file. |
-| `playAt(x, y): boolean` | Plays the pixel at fractional coordinates (0–1) of the image, stopping anything playing. Returns `false` if there is no image or sound set yet. |
+| `playAt(x, y, retrigger = false): boolean` | Plays the pixel at fractional coordinates (0–1) of the image, stopping anything playing. For pointer movement: moving within the pixel already playing doesn't restart it, unless `retrigger` is true (e.g. for a click). Anything else that changes playback (`stop()`, `traverseFrom()`, a new image or sound) resets that. Returns whether a pixel was played, so `false` also when there's no image or sound set yet. |
 | `traverseFrom(x, y, traversal = "random"): boolean` | Plays continuously from fractional coordinates, following `"random"` or `"scan"` (left to right, top to bottom). |
 | `stop()` | Stops playback. |
 | `setPaused(paused: boolean)`, `setMuted(muted: boolean)` | Pause or mute output. |
